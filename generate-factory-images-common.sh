@@ -56,8 +56,12 @@ then
   unzip -d tmp ${SRCPREFIX}$PRODUCT-target_files.zip RADIO/radio-cdma.img
 fi
 
-# Extract the GSC firmware
-unzip -d tmp ${SRCPREFIX}$PRODUCT-target_files.zip VENDOR/firmware/$GSCFIRMWARESRC/*
+if test -n "$MOTO_CIDS"
+then
+  unzip -d tmp ${SRCPREFIX}$PRODUCT-target_files.zip RADIO/bluetooth.img RADIO/dsp.img RADIO/logo.img OTA/android-info.txt
+else
+  unzip -d tmp ${SRCPREFIX}$PRODUCT-target_files.zip VENDOR/firmware/$GSCFIRMWARESRC/*
+fi
 
 # Copy the various images in their staging location
 cp ${SRCPREFIX}$PRODUCT-img-$BUILD.zip tmp/$PRODUCT-$VERSION/image-$PRODUCT-$VERSION.zip
@@ -93,7 +97,32 @@ if test "$AVB_PKMD" != ""
 then
   cp "$AVB_PKMD" tmp/$PRODUCT-$VERSION/avb_pkmd.bin
 fi
-cp -r tmp/VENDOR/firmware/$GSCFIRMWARESRC/* tmp/$PRODUCT-$VERSION
+if test -n "$MOTO_CIDS"
+then
+  cp tmp/RADIO/bluetooth.img tmp/$PRODUCT-$VERSION/BTFM.bin
+  cp tmp/RADIO/dsp.img tmp/$PRODUCT-$VERSION/dspso.bin
+  cp tmp/RADIO/logo.img tmp/$PRODUCT-$VERSION/logo.bin
+else
+  cp -r tmp/VENDOR/firmware/$GSCFIRMWARESRC/* tmp/$PRODUCT-$VERSION
+fi
+
+motorola_flash_commands() {
+  cat << EOF
+fastboot oem fb_mode_set
+fastboot --set-active=a
+fastboot flash bootloader bootloader-$DEVICE-$BOOTLOADER.img
+fastboot reboot-bootloader
+fastboot flash radio radio-$DEVICE-$RADIO.img
+fastboot flash bluetooth BTFM.bin
+fastboot flash dsp dspso.bin
+fastboot flash logo logo.bin
+fastboot -w --skip-reboot update image-$PRODUCT-$VERSION.zip
+fastboot erase avb_custom_key
+fastboot flash avb_custom_key avb_pkmd.bin
+fastboot oem fb_mode_clear
+fastboot reboot-bootloader
+EOF
+}
 
 MIN_FASTBOOT_VERSION_STR="35.0.1"
 MIN_FASTBOOT_VERSION_NUM=$(echo $MIN_FASTBOOT_VERSION_STR | tr -d .)
@@ -167,6 +196,10 @@ if ! [ \$product = $DEVICE ]; then
 fi
 
 EOF
+if test -n "$MOTO_CIDS"
+then
+  motorola_flash_commands >> tmp/$PRODUCT-$VERSION/flash-all.sh
+else
 if test "$UNLOCKBOOTLOADER" = "true"
 then
 cat >> tmp/$PRODUCT-$VERSION/flash-all.sh << EOF
@@ -268,6 +301,7 @@ fastboot -w --skip-reboot update image-$PRODUCT-$VERSION.zip
 fastboot reboot-bootloader
 sleep $SLEEPDURATION
 EOF
+fi
 chmod a+x tmp/$PRODUCT-$VERSION/flash-all.sh
 
 # Write flash-all.bat
@@ -348,6 +382,10 @@ if not "%product%" == "$DEVICE" (
   call:pakExit
 )
 EOF
+if test -n "$MOTO_CIDS"
+then
+  motorola_flash_commands | sed '/^fastboot /a if %errorlevel% neq 0 call:pakExit' >> tmp/$PRODUCT-$VERSION/flash-all.bat
+else
 if test "$UNLOCKBOOTLOADER" = "true"
 then
 cat >> tmp/$PRODUCT-$VERSION/flash-all.bat << EOF
@@ -448,6 +486,9 @@ cat >> tmp/$PRODUCT-$VERSION/flash-all.bat << EOF
 fastboot -w --skip-reboot update image-$PRODUCT-$VERSION.zip
 fastboot reboot-bootloader
 ping -n $SLEEPDURATION 127.0.0.1 >nul
+EOF
+fi
+cat >> tmp/$PRODUCT-$VERSION/flash-all.bat << EOF
 
 call:pakExit
 

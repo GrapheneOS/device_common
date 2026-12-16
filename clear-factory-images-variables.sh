@@ -26,6 +26,7 @@ unset DISABLE_UART
 unset ERASE
 unset ERASE_APDP
 unset ERASE_MSADP
+unset MOTO_CIDS
 unset PRODUCT
 unset RADIO
 unset RADIOFILE
